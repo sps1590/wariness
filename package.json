@@ -17,7 +17,8 @@
     "next": "16.5.1",
     "piexifjs": "^1.0.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

@@ -9,7 +9,7 @@ integrity hash are bound to every image automatically.
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 1 | Schema, telemetry camera, EXIF embedding, ghost overlay, map | Done |
-| 2 | Sequential comparison + AI preset detection (`/api/analyze-change`) | Planned |
+| 2 | Sequential comparison + AI preset detection (`/api/analyze-change`) | Done |
 | 3 | Command dashboard, before/after slider, realtime alerts | Planned |
 | 4 | Sentinel-1/2 connector, PWA manifest + service worker, Vercel deploy | Planned |
 
@@ -36,6 +36,28 @@ Environment variables (see `.env.example`):
 `surveillance_captures`, `change_detections`, `alert_presets`, the `nearby_captures()`
 radius function and a private `captures` storage bucket. Row Level Security is on with
 no public policies, so all data access goes through server routes.
+
+## Phase 2: AI change detection
+
+Every new capture is analysed automatically right after it is stored (`after()` in `POST /api/captures`):
+
+1. It is matched with the earlier images within 50 m, oldest first (Img 1, Img 2, Img 3 ...). The first image at a
+   location is the baseline; each later one is compared with the previous image (and the baseline when there are 3+).
+2. Images are downscaled (sharp) and sent to Gemini with the active threat presets and any custom keywords. The model
+   returns structured JSON: change flag and percentage, matched presets with confidence, keyword matches, bounding
+   boxes, a tactical summary, severity and a viewpoint-reliability rating.
+3. The Bangladesh administrative location (division, district, upazila, distance to the national boundary) comes from
+   PostGIS polygons seeded by `scripts/seed-zones.mjs`. Coordinates are not sent to any geocoding service.
+4. The **app** decides the alert level: no change or LOW is NORMAL, MEDIUM or any confident hit is WARNING,
+   HIGH or CRITICAL is CRITICAL. An unreliable viewpoint caps the alert at WARNING.
+
+| Endpoint | Purpose |
+|----------|---------|
+| `POST /api/analyze-change` | Re-scan a capture. Body `{ capture_id, keywords?: string[], force?: boolean }`. 429 with `Retry-After` within 30 s of the last scan. |
+| `GET /api/detections` | Results, newest first. Filters: `capture_id`, `alert`, `limit`. |
+
+Models are tried in order: `GEMINI_MODEL` (optional), `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`. The larger Flash
+models were too slow or overloaded on this API key during testing.
 
 ## How a capture flows
 

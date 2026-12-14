@@ -23,9 +23,21 @@ import type { NearbyCapture, SourceType } from "@/lib/types";
 
 type CamState = "starting" | "live" | "error";
 
+interface Detection {
+  status: "completed" | "failed" | "baseline";
+  alert_level: "CRITICAL" | "WARNING" | "NORMAL" | null;
+  threat_severity: string | null;
+  detailed_findings: string | null;
+  detected_presets: { name: string; confidence: number }[];
+  comparison_meta: { viewpoint_reliability?: "high" | "medium" | "low" } | null;
+  district: string | null;
+  upazila: string | null;
+  error: string | null;
+}
+
 interface Toast {
   id: number;
-  kind: "busy" | "ok" | "error";
+  kind: "busy" | "ok" | "error" | "warn" | "critical";
   text: string;
   retry?: () => void;
 }
@@ -133,6 +145,51 @@ export default function CameraView() {
   }, []);
   const dropToast = useCallback((id: number) => setToasts((all) => all.filter((x) => x.id !== id)), []);
 
+  // --- AI result: poll until the server-side comparison finishes ----------------
+  const watchAnalysis = useCallback(
+    async (captureId: string) => {
+      const busyId = pushToast({ kind: "busy", text: "AI comparing with previous images…" });
+      const deadline = Date.now() + 70_000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 2000));
+        try {
+          const res = await fetch(`/api/detections?capture_id=${captureId}&limit=1`, { cache: "no-store" });
+          if (!res.ok) continue;
+          const d = ((await res.json()) as { detections: Detection[] }).detections[0];
+          if (!d) continue;
+          dropToast(busyId);
+          const where = [d.upazila, d.district].filter(Boolean).join(", ");
+          const hits = d.detected_presets.map((p) => p.name).join(", ");
+          if (d.status === "baseline") {
+            pushToast({ kind: "ok", text: `Baseline set${where ? ` · ${where}` : ""}` }, 5000);
+          } else if (d.status === "failed") {
+            pushToast({ kind: "error", text: "AI comparison failed. It will be retried from the dashboard." });
+          } else if (d.comparison_meta?.viewpoint_reliability === "low") {
+            // The model could not compare these frames: never report that as "no change".
+            pushToast({
+              kind: "warn",
+              text: `Viewpoint does not match the earlier images, so this comparison is unreliable. Line up with the ghost overlay and retake.${hits ? ` Possible: ${hits}.` : ""}`,
+            });
+          } else if (d.alert_level === "CRITICAL" || d.alert_level === "WARNING") {
+            pushToast({
+              kind: d.alert_level === "CRITICAL" ? "critical" : "warn",
+              text: `${d.alert_level}${hits ? ` · ${hits}` : ""}${where ? ` · ${where}` : ""}${d.detailed_findings ? ` — ${d.detailed_findings}` : ""}`,
+            });
+            if (d.alert_level === "CRITICAL") navigator.vibrate?.([200, 100, 200]);
+          } else {
+            pushToast({ kind: "ok", text: `NORMAL · no significant change${where ? ` · ${where}` : ""}` }, 6000);
+          }
+          return;
+        } catch {
+          /* keep polling */
+        }
+      }
+      dropToast(busyId);
+      pushToast({ kind: "warn", text: "AI result is taking longer than expected. Check the dashboard." }, 8000);
+    },
+    [dropToast, pushToast],
+  );
+
   // --- Submit (shared by shutter and gallery) --------------------------------
   const submit = useCallback(
     async (img: PreparedImage, label: string) => {
@@ -151,6 +208,7 @@ export default function CameraView() {
           6000,
         );
         loadGhost(img.meta.latitude, img.meta.longitude);
+        void watchAnalysis(r.id);
       } catch (e) {
         dropToast(busyId);
         pushToast({
@@ -160,7 +218,7 @@ export default function CameraView() {
         });
       }
     },
-    [dropToast, loadGhost, pushToast],
+    [dropToast, loadGhost, pushToast, watchAnalysis],
   );
 
   // --- Shutter: one tap captures, embeds telemetry and submits ---------------
@@ -298,12 +356,13 @@ export default function CameraView() {
           <div
             key={t.id}
             className={`hud-panel flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${
-              t.kind === "error" ? "border-danger/60" : ""
+              t.kind === "error" || t.kind === "critical" ? "border-danger/70" : t.kind === "warn" ? "border-warn/70" : ""
             }`}
           >
             {t.kind === "busy" && <Loader2 className="h-4 w-4 animate-spin text-accent" />}
             {t.kind === "ok" && <Check className="h-4 w-4 text-accent" />}
-            {t.kind === "error" && <AlertTriangle className="h-4 w-4 text-danger" />}
+            {(t.kind === "error" || t.kind === "critical") && <AlertTriangle className="h-4 w-4 shrink-0 text-danger" />}
+            {t.kind === "warn" && <AlertTriangle className="h-4 w-4 shrink-0 text-warn" />}
             <span className="flex-1">{t.text}</span>
             {t.retry && (
               <button
@@ -316,7 +375,7 @@ export default function CameraView() {
                 Retry
               </button>
             )}
-            {t.kind === "error" && (
+            {(t.kind === "error" || t.kind === "critical" || t.kind === "warn") && (
               <button onClick={() => dropToast(t.id)} aria-label="Dismiss">
                 <X className="h-4 w-4 text-foreground/60" />
               </button>

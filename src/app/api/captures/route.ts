@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
+import { after } from "next/server";
+import { analyzeCapture } from "@/lib/analysis/analyze";
 import { cardinal8 } from "@/lib/geo";
 import { BUCKET, supabaseAdmin } from "@/lib/supabase/server";
 import type { CaptureSummary, SubmitMeta, SubmitResult } from "@/lib/types";
+
+// Automatic AI analysis runs after the response, within this limit.
+export const maxDuration = 60;
 
 const PATH_RE = /^\d{4}\/\d{2}\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
 const SOURCES = ["mobile_cam", "drone", "satellite"];
@@ -87,6 +92,15 @@ export async function POST(request: Request) {
     if (insErr?.code === "23505") return Response.json({ error: "This exact image was already submitted" }, { status: 409 });
     return Response.json({ error: insErr?.message ?? "Could not record capture" }, { status: 500 });
   }
+
+  // Compare with the previous image(s) at this location as soon as the response is sent.
+  after(async () => {
+    try {
+      await analyzeCapture(row.id);
+    } catch (e) {
+      console.error("analyzeCapture failed", row.id, e instanceof Error ? e.message : e);
+    }
+  });
 
   const result: SubmitResult = {
     id: row.id,
