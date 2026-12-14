@@ -1,9 +1,12 @@
+import { requireOperator } from "@/lib/auth/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** AI analysis results, newest first. Optional filters: capture_id, alert (CRITICAL | WARNING | NORMAL), limit. */
 export async function GET(request: Request) {
+  const auth = await requireOperator(request);
+  if (!auth.ok) return auth.response;
   const q = new URL(request.url).searchParams;
   const captureId = q.get("capture_id");
   const alert = q.get("alert");

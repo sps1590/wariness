@@ -1,3 +1,4 @@
+import { requireOperator } from "@/lib/auth/server";
 import { analyzeCapture, CooldownError } from "@/lib/analysis/analyze";
 
 // The AI comparison downloads up to three images and waits on the vision model.
@@ -11,6 +12,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Body: { capture_id: string, keywords?: string[], force?: boolean }
  */
 export async function POST(request: Request) {
+  const auth = await requireOperator(request);
+  if (!auth.ok) return auth.response;
   const body = (await request.json().catch(() => null)) as { capture_id?: unknown; keywords?: unknown; force?: unknown } | null;
   if (typeof body?.capture_id !== "string" || !UUID_RE.test(body.capture_id)) {
     return Response.json({ error: "capture_id (uuid) is required" }, { status: 400 });

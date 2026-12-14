@@ -1,3 +1,4 @@
+import { apiFetch } from "@/lib/auth/client";
 import { BUCKET } from "@/lib/bucket";
 import { blobToDataUrl, dataUrlToBlob, embedTelemetry, readFileExif } from "@/lib/exif";
 import { fmtBST, fmtHeading } from "@/lib/geo";
@@ -184,7 +185,7 @@ export async function submitImage(img: PreparedImage): Promise<SubmitResult> {
   const mime = img.blob.type || "image/jpeg";
 
   const slot = await json<{ path: string; token: string }>(
-    await fetch("/api/captures/prepare", {
+    await apiFetch("/api/captures/prepare", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mime }),
@@ -198,7 +199,7 @@ export async function submitImage(img: PreparedImage): Promise<SubmitResult> {
 
   const meta: SubmitMeta = { ...img.meta, path: slot.path, sha256: img.sha256, mime, size_bytes: img.blob.size };
   return json<SubmitResult>(
-    await fetch("/api/captures", {
+    await apiFetch("/api/captures", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(meta),

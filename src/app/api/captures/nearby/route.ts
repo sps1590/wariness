@@ -1,8 +1,11 @@
+import { requireOperator } from "@/lib/auth/server";
 import { BUCKET, supabaseAdmin } from "@/lib/supabase/server";
 import type { NearbyCapture } from "@/lib/types";
 
 /** Captures within a radius of a GPS point, newest first. Powers the ghost overlay. */
 export async function GET(request: Request) {
+  const auth = await requireOperator(request);
+  if (!auth.ok) return auth.response;
   const q = new URL(request.url).searchParams;
   const lat = Number(q.get("lat"));
   const lng = Number(q.get("lng"));

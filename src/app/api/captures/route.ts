@@ -1,6 +1,8 @@
+import { requireOperator } from "@/lib/auth/server";
 import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { analyzeCapture } from "@/lib/analysis/analyze";
+import { broadcast } from "@/lib/realtime";
 import { cardinal8 } from "@/lib/geo";
 import { BUCKET, supabaseAdmin } from "@/lib/supabase/server";
 import type { CaptureSummary, SubmitMeta, SubmitResult } from "@/lib/types";
@@ -35,6 +37,8 @@ function validate(b: Partial<SubmitMeta> | null): { ok: true; meta: SubmitMeta }
 
 /** Records an image that is already in storage, after re-hashing it to prove it is untampered. */
 export async function POST(request: Request) {
+  const auth = await requireOperator(request);
+  if (!auth.ok) return auth.response;
   const parsed = validate(await request.json().catch(() => null));
   if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
   const m = parsed.meta;
@@ -95,6 +99,7 @@ export async function POST(request: Request) {
 
   // Compare with the previous image(s) at this location as soon as the response is sent.
   after(async () => {
+    await broadcast("capture", { capture_id: row.id });
     try {
       await analyzeCapture(row.id);
     } catch (e) {
@@ -113,6 +118,8 @@ export async function POST(request: Request) {
 
 /** Latest captures (with short-lived signed image URLs) for the map. */
 export async function GET(request: Request) {
+  const auth = await requireOperator(request);
+  if (!auth.ok) return auth.response;
   const limit = Math.min(Math.max(Number(new URL(request.url).searchParams.get("limit")) || 200, 1), 500);
   const sb = supabaseAdmin();
 

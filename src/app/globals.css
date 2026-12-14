@@ -93,3 +93,44 @@ body {
   color: var(--foreground);
   font-size: 18px;
 }
+
+/* Pulsing alert markers on the dashboard map */
+.alert-marker {
+  /* MapLibre sets position:absolute on markers; that already anchors the rings. */
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.alert-marker .ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.55;
+  animation: pulse-ring 1.7s ease-out infinite;
+}
+.alert-marker .ring2 {
+  animation-delay: 0.85s;
+}
+.alert-marker .dot {
+  position: absolute;
+  inset: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+  border: 2px solid #000;
+}
+.alert-critical {
+  color: #f87171;
+}
+.alert-warning {
+  color: #fbbf24;
+}
+@media (prefers-reduced-motion: reduce) {
+  .alert-marker .ring {
+    animation: none;
+    opacity: 0.35;
+  }
+}

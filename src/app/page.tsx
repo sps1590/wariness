@@ -1,5 +1,10 @@
+import AuthGate from "@/components/AuthGate";
 import CameraView from "@/components/CameraView";
 
 export default function Home() {
-  return <CameraView />;
+  return (
+    <AuthGate>
+      <CameraView />
+    </AuthGate>
+  );
 }

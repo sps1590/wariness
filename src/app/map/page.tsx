@@ -1,7 +1,6 @@
-import MapView from "@/components/MapView";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Map · BD-Sentinel AI" };
-
+/** The Phase 1 map was replaced by the command dashboard. Old links keep working. */
 export default function MapPage() {
-  return <MapView />;
+  redirect("/dashboard");
 }

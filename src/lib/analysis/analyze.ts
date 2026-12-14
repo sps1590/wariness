@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { cardinal8, fmtBST, haversineM, normDeg } from "@/lib/geo";
+import { broadcast } from "@/lib/realtime";
 import { BUCKET, supabaseAdmin } from "@/lib/supabase/server";
 import { collectDetections, deriveAlert, toNormBoxes } from "./alert";
 import { compareImages, MODEL_CHAIN } from "./gemini";
@@ -233,5 +234,7 @@ export async function analyzeCapture(captureId: string, opts: AnalyzeOptions = {
 async function insertRow(row: Record<string, unknown>) {
   const { data, error } = await supabaseAdmin().from("change_detections").insert(row).select("*").single();
   if (error) throw new Error(`Could not store analysis: ${error.message}`);
+  // Tell open dashboards (ids and level only; they fetch details through the authenticated API).
+  await broadcast("detection", { detection_id: data.id, capture_id: data.capture_id, alert_level: data.alert_level, status: data.status });
   return data;
 }

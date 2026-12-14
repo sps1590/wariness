@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useTelemetry } from "@/hooks/useTelemetry";
+import { apiFetch } from "@/lib/auth/client";
 import { captureFromVideo, prepareGalleryFile, submitImage, type PreparedImage } from "@/lib/capture";
 import { fmtBST, fmtHeading, fmtUTC, haversineM } from "@/lib/geo";
 import type { NearbyCapture, SourceType } from "@/lib/types";
@@ -119,7 +120,7 @@ export default function CameraView() {
   const loadGhost = useCallback(async (lat: number, lng: number) => {
     lastGhostFetch.current = { lat, lng };
     try {
-      const res = await fetch(`/api/captures/nearby?lat=${lat}&lng=${lng}&radius=${GHOST_RADIUS_M}&limit=1`);
+      const res = await apiFetch(`/api/captures/nearby?lat=${lat}&lng=${lng}&radius=${GHOST_RADIUS_M}&limit=1`);
       if (!res.ok) return;
       const data = (await res.json()) as { captures: NearbyCapture[] };
       setGhost(data.captures[0] ?? null);
@@ -153,7 +154,7 @@ export default function CameraView() {
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 2000));
         try {
-          const res = await fetch(`/api/detections?capture_id=${captureId}&limit=1`, { cache: "no-store" });
+          const res = await apiFetch(`/api/detections?capture_id=${captureId}&limit=1`, { cache: "no-store" });
           if (!res.ok) continue;
           const d = ((await res.json()) as { detections: Detection[] }).detections[0];
           if (!d) continue;
@@ -295,8 +296,8 @@ export default function CameraView() {
             <span className={`h-2 w-2 rounded-full ${cam === "live" ? "bg-accent" : "bg-danger"}`} />
             <span className="font-mono text-xs font-semibold tracking-widest text-accent">BD-SENTINEL AI</span>
           </div>
-          <Link href="/map" className="hud-panel flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-accent">
-            <MapIcon className="h-4 w-4" /> Map
+          <Link href="/dashboard" className="hud-panel flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-accent">
+            <MapIcon className="h-4 w-4" /> Dashboard
           </Link>
         </div>
 
