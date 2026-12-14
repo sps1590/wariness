@@ -16,6 +16,7 @@ import {
   Type,
   X,
 } from "lucide-react";
+import InstallButton from "@/components/InstallButton";
 import { useTelemetry } from "@/hooks/useTelemetry";
 import { apiFetch } from "@/lib/auth/client";
 import { captureFromVideo, prepareGalleryFile, submitImage, type PreparedImage } from "@/lib/capture";
@@ -296,9 +297,12 @@ export default function CameraView() {
             <span className={`h-2 w-2 rounded-full ${cam === "live" ? "bg-accent" : "bg-danger"}`} />
             <span className="font-mono text-xs font-semibold tracking-widest text-accent">BD-SENTINEL AI</span>
           </div>
-          <Link href="/dashboard" className="hud-panel flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-accent">
-            <MapIcon className="h-4 w-4" /> Dashboard
-          </Link>
+          <div className="flex items-center gap-2">
+            <InstallButton className="hud-panel" />
+            <Link href="/dashboard" className="hud-panel flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-accent">
+              <MapIcon className="h-4 w-4" /> Dashboard
+            </Link>
+          </div>
         </div>
 
         <div className="hud-panel grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg p-2 font-mono text-[11px] leading-tight sm:grid-cols-4">

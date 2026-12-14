@@ -63,7 +63,23 @@ function toGeoJSON(items: AlertItem[], zoom: number, selectedId: string | null) 
   };
 }
 
+export type Bbox = [number, number, number, number];
+
+export interface SatelliteOverlay {
+  /** Unique per scene + render style, so a change reloads the tiles. */
+  key: string;
+  tiles: string;
+  bounds: Bbox;
+  opacity: number;
+}
+
 interface Props {
+  /** Sentinel scene drawn between the basemap and the vector layers. */
+  overlay?: SatelliteOverlay | null;
+  /** Fit the map to this box whenever nonce changes. */
+  fitRequest?: { bbox: Bbox; nonce: number } | null;
+  /** Called after every pan/zoom with [west, south, east, north]. */
+  onViewChange?: (bbox: Bbox) => void;
   /** Items to draw (already filtered). */
   items: AlertItem[];
   selectedId: string | null;
@@ -72,21 +88,25 @@ interface Props {
   onSelect: (captureId: string) => void;
 }
 
-export default function DashboardMap({ items, selectedId, focusId, onSelect }: Props) {
+export default function DashboardMap({ items, selectedId, focusId, onSelect, overlay = null, fitRequest = null, onViewChange }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markers = useRef<Map<string, maplibregl.Marker>>(new Map());
   const itemsRef = useRef(items);
   const selectedRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
+  const onViewRef = useRef(onViewChange);
+  const overlayKey = useRef<string | null>(null);
   const [ready, setReady] = useState(false);
   const [basemap, setBasemap] = useState<Basemap>("satellite");
   const [districts, setDistricts] = useState(true);
+  const [satTrouble, setSatTrouble] = useState(false);
 
   useEffect(() => {
     itemsRef.current = items;
     selectedRef.current = selectedId;
     onSelectRef.current = onSelect;
+    onViewRef.current = onViewChange;
   });
 
   // Map setup (once)
@@ -149,6 +169,20 @@ export default function DashboardMap({ items, selectedId, focusId, onSelect }: P
       map.on("mouseenter", "captures-dot", () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", "captures-dot", () => (map.getCanvas().style.cursor = ""));
       map.on("zoomend", () => draw());
+      const reportView = () => {
+        const b = map.getBounds();
+        onViewRef.current?.([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+      };
+      // The free satellite tile service sometimes answers 503 when busy. Missing tiles are skipped; tell the operator.
+      map.on("error", (e) => {
+        if ((e as { sourceId?: string }).sourceId === "sat-scene") setSatTrouble(true);
+        else console.error(e.error);
+      });
+      map.on("sourcedata", (e) => {
+        if (e.sourceId === "sat-scene" && e.isSourceLoaded) setSatTrouble(false);
+      });
+      map.on("moveend", reportView);
+      reportView();
 
       setReady(true);
     });
@@ -205,6 +239,37 @@ export default function DashboardMap({ items, selectedId, focusId, onSelect }: P
     }
   }, [items, selectedId, ready]);
 
+  // Sentinel scene overlay
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    if (overlayKey.current && (!overlay || overlay.key !== overlayKey.current)) {
+      if (map.getLayer("sat-scene")) map.removeLayer("sat-scene");
+      if (map.getSource("sat-scene")) map.removeSource("sat-scene");
+      overlayKey.current = null;
+    }
+    if (overlay && overlay.key !== overlayKey.current) {
+      map.addSource("sat-scene", {
+        type: "raster",
+        tiles: [overlay.tiles],
+        tileSize: 256,
+        bounds: overlay.bounds,
+        maxzoom: 16,
+        attribution: `Contains modified Copernicus Sentinel data ${new Date().getFullYear()} · Microsoft Planetary Computer`,
+      });
+      map.addLayer({ id: "sat-scene", type: "raster", source: "sat-scene", paint: { "raster-opacity": overlay.opacity, "raster-fade-duration": 150 } }, "districts-line");
+      overlayKey.current = overlay.key;
+    } else if (overlay && map.getLayer("sat-scene")) {
+      map.setPaintProperty("sat-scene", "raster-opacity", overlay.opacity);
+    }
+  }, [overlay, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !fitRequest) return;
+    map.fitBounds(fitRequest.bbox, { padding: 30, duration: 900, maxZoom: 15 });
+  }, [fitRequest, ready]);
+
   // Fly to the focused capture
   useEffect(() => {
     const map = mapRef.current;
@@ -255,6 +320,12 @@ export default function DashboardMap({ items, selectedId, focusId, onSelect }: P
           64 districts
         </label>
       </div>
+
+      {satTrouble && overlay && (
+        <div className="hud-panel absolute right-3 top-3 max-w-[200px] rounded-lg px-2.5 py-1.5 text-[11px] text-warn" role="status">
+          Some satellite tiles did not load (service busy). Pan or zoom to retry.
+        </div>
+      )}
 
       <div className="hud-panel absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-1.5 font-mono text-[10px]">
         {(["CRITICAL", "WARNING", "NORMAL", "BASELINE", "PENDING"] as const).map((k) => (

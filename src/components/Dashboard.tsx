@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, LogOut, Radio, Shield, Volume2, VolumeX, X } from "lucide-react";
+import { Camera, LogOut, Radio, Satellite, Shield, Siren, Volume2, VolumeX, X } from "lucide-react";
 import AlertFeed from "@/components/AlertFeed";
 import ComparePanel from "@/components/ComparePanel";
-import DashboardMap from "@/components/DashboardMap";
+import DashboardMap, { type Bbox, type SatelliteOverlay } from "@/components/DashboardMap";
+import SatellitePanel, { type SatSelection } from "@/components/SatellitePanel";
+import InstallButton from "@/components/InstallButton";
 import SearchBar, { type PresetChip } from "@/components/SearchBar";
 import { useAlertFeed, type IncomingAlert } from "@/hooks/useAlertFeed";
 import { useAlertSound } from "@/hooks/useAlertSound";
@@ -29,6 +31,10 @@ export default function Dashboard() {
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const baseTitle = useRef("");
+  const [tab, setTab] = useState<"incidents" | "satellite">("incidents");
+  const [viewBbox, setViewBbox] = useState<Bbox | null>(null);
+  const [sat, setSat] = useState<SatSelection | null>(null);
+  const [fitRequest, setFitRequest] = useState<{ bbox: Bbox; nonce: number } | null>(null);
 
   const onAlert = useCallback(
     (a: IncomingAlert) => {
@@ -81,7 +87,14 @@ export default function Dashboard() {
   const select = useCallback((id: string) => {
     setSelectedId(id);
     setFocusId(id);
+    setTab("incidents");
   }, []);
+
+  const fit = useCallback((bbox: Bbox) => setFitRequest((f) => ({ bbox, nonce: (f?.nonce ?? 0) + 1 })), []);
+  const overlay: SatelliteOverlay | null = useMemo(
+    () => (sat ? { key: `${sat.scene.id}:${sat.style}`, tiles: sat.scene.tiles[sat.style], bounds: sat.scene.bbox, opacity: sat.opacity } : null),
+    [sat],
+  );
 
   async function ack(detectionId: string) {
     await apiFetch("/api/alerts/ack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ detection_id: detectionId }) });
@@ -176,6 +189,7 @@ export default function Dashboard() {
           >
             {sound.enabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />} Sound
           </button>
+          <InstallButton />
           <Link href="/" className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs text-accent">
             <Camera className="h-4 w-4" /> Camera
           </Link>
@@ -214,7 +228,7 @@ export default function Dashboard() {
 
       <main className="relative grid min-h-0 flex-1 grid-rows-[minmax(0,45%)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(340px,430px)] md:grid-rows-1">
         <section className="relative min-h-0">
-          <DashboardMap items={visible} selectedId={selectedId} focusId={focusId} onSelect={select} />
+          <DashboardMap items={visible} selectedId={selectedId} focusId={focusId} onSelect={select} overlay={overlay} fitRequest={fitRequest} onViewChange={setViewBbox} />
 
           {banner && (
             <div
@@ -258,23 +272,53 @@ export default function Dashboard() {
           )}
         </section>
 
-        <aside className="min-h-0 overflow-y-auto border-t border-line bg-black/40 md:border-l md:border-t-0">
-          {error && <p className="m-3 rounded border border-danger/50 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
-          {loading ? (
-            <p className="p-6 text-center text-sm text-foreground/60">Loading…</p>
-          ) : selected ? (
-            <ComparePanel
-              key={selected.capture.id}
-              item={selected}
-              query={filters.query}
-              busy={scanTarget !== null}
-              onBack={() => setSelectedId(null)}
-              onAck={ack}
-              onRescan={scanSelected}
-            />
-          ) : (
-            <AlertFeed items={visible} total={items.length} selectedId={selectedId} onSelect={select} now={now} />
+        <aside className="flex min-h-0 flex-col border-t border-line bg-black/40 md:border-l md:border-t-0">
+          <div role="tablist" className="grid shrink-0 grid-cols-2 border-b border-line text-xs">
+            <button
+              role="tab"
+              aria-selected={tab === "incidents"}
+              onClick={() => setTab("incidents")}
+              className={`flex items-center justify-center gap-1.5 py-2 ${tab === "incidents" ? "border-b-2 border-accent text-accent" : "text-foreground/60"}`}
+            >
+              <Siren className="h-4 w-4" /> Incidents
+              {activeCount > 0 && <span className="rounded bg-danger px-1 font-mono text-[10px] font-bold text-black">{activeCount}</span>}
+            </button>
+            <button
+              role="tab"
+              aria-selected={tab === "satellite"}
+              onClick={() => setTab("satellite")}
+              className={`flex items-center justify-center gap-1.5 py-2 ${tab === "satellite" ? "border-b-2 border-accent text-accent" : "text-foreground/60"}`}
+            >
+              <Satellite className="h-4 w-4" /> Satellite
+              {sat && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
+            </button>
+          </div>
+
+          {tab === "incidents" && (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {error && <p className="m-3 rounded border border-danger/50 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
+              {loading ? (
+                <p className="p-6 text-center text-sm text-foreground/60">Loading…</p>
+              ) : selected ? (
+                <ComparePanel
+                  key={selected.capture.id}
+                  item={selected}
+                  query={filters.query}
+                  busy={scanTarget !== null}
+                  onBack={() => setSelectedId(null)}
+                  onAck={ack}
+                  onRescan={scanSelected}
+                />
+              ) : (
+                <AlertFeed items={visible} total={items.length} selectedId={selectedId} onSelect={select} now={now} />
+              )}
+            </div>
           )}
+
+          {/* Kept mounted (just hidden) so the search results survive switching tabs. */}
+          <div className="min-h-0 flex-1 overflow-y-auto" hidden={tab !== "satellite"}>
+            <SatellitePanel viewBbox={viewBbox} selection={sat} onChange={setSat} onFit={fit} />
+          </div>
         </aside>
       </main>
     </div>
