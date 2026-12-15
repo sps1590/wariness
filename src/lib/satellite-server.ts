@@ -95,3 +95,74 @@ export async function searchScenes(q: SceneQuery): Promise<SatScene[]> {
     };
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// On-demand capture: newest scene over a point, and a cropped image of it.
+// ---------------------------------------------------------------------------------------------
+
+const DATA = "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox";
+
+export interface SceneHit {
+  id: string;
+  datetime: string;
+  cloud: number | null;
+  platform: string | null;
+}
+
+export interface LatestSceneResult {
+  scene: SceneHit | null;
+  /** Why there is no scene (only when scene is null). */
+  reason?: string;
+}
+
+/**
+ * The newest usable scene covering a point. For optical, "usable" means at most `cloud` percent cloud;
+ * radar is never blocked by cloud. Looks back `days` days.
+ */
+export async function latestSceneAt(mission: Mission, lat: number, lng: number, opts: { days?: number; cloud?: number } = {}): Promise<LatestSceneResult> {
+  const days = opts.days ?? 30;
+  const maxCloud = opts.cloud ?? 40;
+  const to = new Date();
+  const from = new Date(to.getTime() - days * 86_400_000);
+  const res = await fetch(STAC, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/geo+json" },
+    body: JSON.stringify({
+      collections: [COLLECTION[mission]],
+      intersects: { type: "Point", coordinates: [lng, lat] },
+      datetime: `${from.toISOString()}/${to.toISOString()}`,
+      limit: 12,
+      sortby: [{ field: "datetime", direction: "desc" }],
+      fields: { include: ["id", "properties.datetime", "properties.platform", "properties.eo:cloud_cover"] },
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`Satellite catalogue returned HTTP ${res.status}`);
+  const items = ((await res.json()) as { features?: StacItem[] }).features ?? [];
+  const hits: SceneHit[] = items.map((f) => ({ id: f.id, datetime: str(f.properties.datetime) ?? "", cloud: num(f.properties["eo:cloud_cover"]), platform: str(f.properties.platform) }));
+
+  if (!hits.length) return { scene: null, reason: `No ${mission === "s2" ? "optical" : "radar"} pass over this spot in the last ${days} days.` };
+  if (mission === "s1") return { scene: hits[0] };
+  const clear = hits.find((h) => (h.cloud ?? 100) <= maxCloud);
+  if (clear) return { scene: clear };
+  return { scene: null, reason: `Every optical pass in the last ${days} days was cloudy (newest: ${Math.round(hits[0].cloud ?? 100)}% cloud). Use the radar image.` };
+}
+
+/** Square-ish box of +/- radius km around a point. */
+export function chipBbox(lat: number, lng: number, radiusKm: number): [number, number, number, number] {
+  const dLat = radiusKm / 110.574;
+  const dLng = radiusKm / (111.32 * Math.cos((lat * Math.PI) / 180));
+  return [lng - dLng, lat - dLat, lng + dLng, lat + dLat];
+}
+
+/** Render a JPEG crop of one scene. Sentinel-2 true colour, or Sentinel-1 VV radar. */
+export async function renderChip(mission: Mission, sceneId: string, bbox: [number, number, number, number], size = 768): Promise<Buffer> {
+  const style = mission === "s2" ? "assets=visual&asset_bidx=visual%7C1,2,3" : "assets=vv&asset_bidx=vv%7C1&rescale=0,0.3";
+  const url = `${DATA}/${bbox.join(",")}/${size}x${size}.jpg?collection=${COLLECTION[mission]}&item=${encodeURIComponent(sceneId)}&${style}&format=jpg`;
+  const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(40_000) });
+  if (!res.ok) throw new Error(`Image service returned HTTP ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 2000) throw new Error("Image service returned an empty image");
+  return buf;
+}

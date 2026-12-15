@@ -1,5 +1,5 @@
 import { requireAdmin } from "@/lib/auth/server";
-import { generateAssessment } from "@/lib/command/ai";
+import { generateAssessment, type SatelliteFlag } from "@/lib/command/ai";
 import { analyse } from "@/lib/command/analytics";
 import { buildDemoFacts } from "@/lib/command/demo";
 import { countPending, loadFacts, loadLatestAssessment } from "@/lib/command/server";
@@ -40,7 +40,23 @@ export async function POST(request: Request) {
       }
     }
 
-    const gen = await generateAssessment(facts, analytics, now, demo);
+    let satellite: SatelliteFlag[] = [];
+    if (!demo) {
+      const { data: flags } = await supabaseAdmin()
+        .from("satellite_captures")
+        .select("label, mission, scene_datetime, analysis")
+        .eq("significant", true)
+        .gte("created_at", new Date(now - 7 * 86_400_000).toISOString())
+        .order("created_at", { ascending: false })
+        .limit(8);
+      satellite = (flags ?? []).map((f) => ({
+        place: String(f.label ?? "unnamed area").slice(0, 120),
+        sensor: f.mission === "s2" ? "Sentinel-2 optical" : "Sentinel-1 radar",
+        imaged_utc: String(f.scene_datetime),
+        summary: String((f.analysis as { summary?: string } | null)?.summary ?? "").slice(0, 240),
+      }));
+    }
+    const gen = await generateAssessment(facts, analytics, now, demo, satellite);
 
     if (demo) {
       const stored: StoredAssessment = { id: null, createdAt: new Date(now).toISOString(), createdBy: auth.operator.email, model: gen.model, content: gen.content, fallback: gen.fallback, fallbackReason: gen.fallbackReason, simulated: true };

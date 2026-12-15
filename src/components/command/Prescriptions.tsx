@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, CheckCircle2, Clock, FileSearch, Loader2, ScrollText, Undo2, XCircle } from "lucide-react";
+import { Bot, CheckCircle2, Clock, FileSearch, Loader2, Satellite, ScrollText, Undo2, XCircle } from "lucide-react";
 import { CATEGORY_META } from "@/lib/threats";
 import { fmtBST } from "@/lib/geo";
 import type { Decision, Prescription } from "@/lib/command/types";
@@ -27,9 +27,11 @@ interface CardProps {
   localOnly: boolean;
   onDecide: (p: Prescription, choice: Choice, note: string) => Promise<void>;
   onOpenEvidence: (captureId: string) => void;
+  /** Present only when the place can be located and the data is real. */
+  onSatellite?: (p: Prescription) => void;
 }
 
-function Card({ p, decision, localOnly, onDecide, onOpenEvidence }: CardProps) {
+function Card({ p, decision, localOnly, onDecide, onOpenEvidence, onSatellite }: CardProps) {
   const [choice, setChoice] = useState<Choice | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -93,6 +95,16 @@ function Card({ p, decision, localOnly, onDecide, onOpenEvidence }: CardProps) {
         </div>
       )}
 
+      {onSatellite && (
+        <button
+          onClick={() => onSatellite(p)}
+          className={`mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold ${p.priority === "P1" ? "bg-accent text-black" : "border border-line text-accent"}`}
+          title="Fetch the newest satellite images of this location"
+        >
+          <Satellite className="h-3.5 w-3.5" /> Satellite view of this location
+        </button>
+      )}
+
       <div className="mt-3 border-t border-line/40 pt-2">
         {dm && decision && (
           <p className="mb-2 flex flex-wrap items-center gap-1.5 text-xs" style={{ color: dm.color }}>
@@ -154,6 +166,8 @@ export default function Prescriptions(props: {
   localOnly: boolean;
   onDecide: CardProps["onDecide"];
   onOpenEvidence: CardProps["onOpenEvidence"];
+  /** Returns a handler when this recommendation can be located, else undefined. */
+  satelliteFor?: (p: Prescription) => (() => void) | undefined;
 }) {
   if (!props.items.length) {
     return <p className="rounded-xl border border-line/50 p-4 text-center text-sm text-foreground/60">No action is recommended right now. Nothing in the data calls for a decision.</p>;
@@ -161,7 +175,7 @@ export default function Prescriptions(props: {
   return (
     <ul className="space-y-2.5">
       {props.items.map((p) => (
-        <Card key={p.key} p={p} decision={props.decisions.get(p.key)} localOnly={props.localOnly} onDecide={props.onDecide} onOpenEvidence={props.onOpenEvidence} />
+        <Card key={p.key} p={p} decision={props.decisions.get(p.key)} localOnly={props.localOnly} onDecide={props.onDecide} onOpenEvidence={props.onOpenEvidence} onSatellite={props.satelliteFor?.(p) ? () => props.satelliteFor?.(p)?.() : undefined} />
       ))}
     </ul>
   );

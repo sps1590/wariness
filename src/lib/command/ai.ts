@@ -8,6 +8,7 @@ const SYSTEM = `You are a senior operations analyst advising the commanders of B
 
 Principles:
 - You advise, humans decide. Every recommendation must make clear that a person verifies before anything is done.
+- Satellite changes are 10 m Sentinel images: useful for new clearings, tracks, camps, boats and structures, never for people or individual vehicles. Mention one only when it relates to a place in the data, and say how old the image is.
 - Use ONLY the data provided. Never invent places, units, people, events or capabilities. Cite incident ids (the "id" field) in related_capture_ids.
 - The image-analysis findings are machine output with a confidence value. They can be wrong. Say so when evidence is a single image, has low confidence, low viewpoint reliability, or is old. Prefer corroboration.
 - Prioritise three classes above all others: heavy armor or military vehicles, armed persons, and unexpected crowds or mass movement.
@@ -53,7 +54,14 @@ export const ASSESSMENT_SCHEMA = {
 
 const trim = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-export function buildDigest(facts: IncidentFact[], a: Analytics, now: number, simulated: boolean) {
+export interface SatelliteFlag {
+  place: string;
+  sensor: string;
+  imaged_utc: string;
+  summary: string;
+}
+
+export function buildDigest(facts: IncidentFact[], a: Analytics, now: number, simulated: boolean, satellite: SatelliteFlag[] = []) {
   const alerts = facts.filter((f) => f.alert !== "NORMAL");
   const top = [...alerts].sort((x, y) => incidentScore(y, now) - incidentScore(x, now)).slice(0, 22);
   return {
@@ -84,6 +92,7 @@ export function buildDigest(facts: IncidentFact[], a: Analytics, now: number, si
     anomalies: a.anomalies.map((x) => ({ kind: x.kind, area: x.area, detail: x.detail })),
     rule_prescriptions: a.rulePrescriptions.map((p) => ({ key: p.key, priority: p.priority, title: p.title, area: p.area, category: p.category })),
     results_not_yet_rechecked_for_armor_armed_crowd: a.pendingReanalysis,
+    satellite_changes_last_7_days: satellite,
   };
 }
 
@@ -172,8 +181,8 @@ export interface GeneratedAssessment {
   digest: string;
 }
 
-export async function generateAssessment(facts: IncidentFact[], a: Analytics, now: number, simulated: boolean): Promise<GeneratedAssessment> {
-  const digestObj = buildDigest(facts, a, now, simulated);
+export async function generateAssessment(facts: IncidentFact[], a: Analytics, now: number, simulated: boolean, satellite: SatelliteFlag[] = []): Promise<GeneratedAssessment> {
+  const digestObj = buildDigest(facts, a, now, simulated, satellite);
   const digestText = JSON.stringify(digestObj);
   const digest = createHash("sha256").update(digestText).digest("hex");
 

@@ -102,6 +102,16 @@ node --env-file=.env.local scripts/create-admin.mjs someone@example.com
 
 Recommendations are decision support. Automated findings can be wrong, a person must verify before any action, and the advice never includes force against people.
 
+## Satellite capture (administrators)
+
+The Command Center can pull satellite images of any spot, by hand or on a schedule. The source is the free Copernicus Sentinel archive on Microsoft Planetary Computer (no key): Sentinel-2 optical and Sentinel-1 radar, cropped to about 5 km around the point and stored in the private `captures` bucket.
+
+**What it is not:** a live feed. Sentinel passes each place every few days at 10 m per pixel. Every image shows its true acquisition time and age. It can show new clearings, tracks, camps, buildings, boats and ships; it cannot show people, weapons or single vehicles. Bangladesh's own satellite (Bangabandhu-1) is a communications satellite with no public imaging access; true on-demand tasking needs a commercial or national provider contract. The data source is isolated in `src/lib/satellite-server.ts` (`latestSceneAt`, `renderChip`) so another provider can be plugged in there.
+
+- **Manual:** the "Satellite view" button on a recommendation or a selected incident, or "Capture a spot now" by coordinates. Returns the newest optical and radar image and an AI reading; if an earlier image of the same spot exists it compares them.
+- **Automatic:** `satellite_watches` lists the border and interior areas (15 are pre-loaded; add, pause, change the interval or remove them in the panel). Vercel Cron calls `/api/cron/satellite` three times a day; an area is only captured when a new pass has appeared since the last one, and the AI flags a change that matters. Needs the `CRON_SECRET` environment variable (Vercel sets the header automatically).
+- Flagged changes feed the AI situation assessment. Migration `006_satellite.sql`.
+
 ## Phase 4: satellite viewer and installable app
 
 **Satellite tab** (dashboard, right panel). Pick Sentinel-2 optical or Sentinel-1 radar, an area, and a date window, then *Find scenes*. Click a scene to drape it over the map (opacity slider, true or false colour for optical, VV or VH for radar). Areas: eight ready-made sample areas along the border and key sites, or *Current map view*. Searches are clamped to the Bangladesh extent (88.01E to 92.67E, 20.74N to 26.63N).

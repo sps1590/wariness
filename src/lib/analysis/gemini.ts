@@ -94,12 +94,17 @@ export async function compareImages(input: {
   throw new Error(`All models failed: ${failures.join(" | ")}`.slice(0, 480));
 }
 
-/** Text-only structured generation with the same model chain and retry rules as the vision call. */
-export async function generateStructured(opts: { system: string; user: string; schema: unknown; temperature?: number }): Promise<{ json: unknown; model: string; latencyMs: number }> {
+/** Structured generation (text, optionally with images) using the same model chain and retry rules as the vision call. */
+export async function generateStructured(opts: { system: string; user: string; schema: unknown; temperature?: number; images?: { label: string; mime: string; base64: string }[] }): Promise<{ json: unknown; model: string; latencyMs: number }> {
   if (!process.env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
   const body = {
     systemInstruction: { parts: [{ text: opts.system }] },
-    contents: [{ role: "user", parts: [{ text: opts.user }] }],
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: opts.user }, ...(opts.images ?? []).flatMap((i) => [{ text: `${i.label}:` }, { inline_data: { mime_type: i.mime, data: i.base64 } }])],
+      },
+    ],
     generationConfig: { temperature: opts.temperature ?? 0.2, responseMimeType: "application/json", responseSchema: opts.schema },
   };
   const started = Date.now();

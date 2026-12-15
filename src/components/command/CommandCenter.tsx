@@ -2,15 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Bot, Camera, FlaskConical, Loader2, LogOut, Radio, RefreshCw, Shield, Volume2, VolumeX, X } from "lucide-react";
+import { AlertTriangle, Bot, Camera, Satellite, FlaskConical, Loader2, LogOut, Radio, RefreshCw, Shield, Volume2, VolumeX, X } from "lucide-react";
 import { AreaTable, Timeline } from "@/components/command/Charts";
 import CommandMap, { LEVEL_COLOR } from "@/components/command/CommandMap";
 import EvidenceDrawer from "@/components/command/EvidenceDrawer";
+import SatelliteDrawer, { type SatRequest } from "@/components/command/SatelliteDrawer";
+import SatelliteMonitor from "@/components/command/SatelliteMonitor";
 import Prescriptions from "@/components/command/Prescriptions";
 import { useAlertSound } from "@/hooks/useAlertSound";
 import { apiFetch, signOut } from "@/lib/auth/client";
 import { areaName } from "@/lib/command/analytics";
 import type { Analytics, Decision, IncidentFact, Prescription, StoredAssessment } from "@/lib/command/types";
+import type { SatCaptureView } from "@/lib/satellite/types";
 import { fmtBST } from "@/lib/geo";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { CATEGORY_META, PRIORITY_CATEGORIES } from "@/lib/threats";
@@ -67,6 +70,8 @@ export default function CommandCenter() {
   const [now, setNow] = useState(0);
   const [recheck, setRecheck] = useState<string | null>(null);
   const [alertToast, setAlertToast] = useState<string | null>(null);
+  const [sat, setSat] = useState<{ title: string; request?: SatRequest; views?: SatCaptureView[]; key: number } | null>(null);
+  const [satNonce, setSatNonce] = useState(0);
   const autoTried = useRef<string>("");
   const modeRef = useRef(mode);
 
@@ -228,6 +233,23 @@ export default function CommandCenter() {
   }, [assessment, a]);
   const level = assessment ? (assessment.content.threat_level) : a?.summary.level;
   const simulated = mode === "demo";
+  // Where a recommendation is: its first piece of evidence, else the centre of the area it names.
+  const placeOf = (p: Prescription): { lat: number; lng: number } | null => {
+    for (const id of p.relatedCaptureIds) {
+      const f = data?.incidents.find((i) => i.captureId === id);
+      if (f) return { lat: f.lat, lng: f.lng };
+    }
+    const area = a?.areas.find((x) => x.name === p.area);
+    return area ? { lat: area.lat, lng: area.lng } : null;
+  };
+  const satelliteFor = (p: Prescription) => {
+    if (simulated) return undefined;
+    const at = placeOf(p);
+    if (!at) return undefined;
+    const evidence = p.relatedCaptureIds.find((id) => data?.incidents.some((i) => i.captureId === id));
+    return () => setSat({ title: p.title, key: Date.now(), request: { ...at, label: p.title, context: `${p.title}. ${p.rationale}`, captureId: evidence ?? null } });
+  };
+  const onSatDone = useCallback(() => setSatNonce((n) => n + 1), []);
   const openEvidence = (id: string) => {
     setSelectedId(id);
     if (!simulated) setEvidenceId(id);
@@ -381,7 +403,7 @@ export default function CommandCenter() {
             <p className="rounded-lg border border-line/40 bg-black/30 p-2 text-[11px] leading-snug text-foreground/55">
               Advice from automated image analysis and AI. It can be wrong. A person must verify before any action, and you make the decision.
             </p>
-            <Prescriptions items={prescriptions} decisions={decisionMap} localOnly={simulated} onDecide={decide} onOpenEvidence={openEvidence} />
+            <Prescriptions items={prescriptions} decisions={decisionMap} localOnly={simulated} onDecide={decide} onOpenEvidence={openEvidence} satelliteFor={satelliteFor} />
           </section>
 
           </div>
@@ -433,6 +455,14 @@ export default function CommandCenter() {
                     <p className="mt-1 text-foreground/80">{selected.findings}</p>
                   </div>
                   <div className="flex shrink-0 flex-col gap-1.5">
+                    {!simulated && (
+                      <button
+                        onClick={() => setSat({ title: areaName(selected), key: Date.now(), request: { lat: selected.lat, lng: selected.lng, label: `${areaName(selected)}: ${selected.categories.map((c) => CATEGORY_META[c].label).join(", ") || "change"}`, context: selected.findings, captureId: selected.captureId } })}
+                        className="inline-flex items-center justify-center gap-1 rounded border border-accent px-2.5 py-1 font-semibold text-accent"
+                      >
+                        <Satellite className="h-3 w-3" /> Satellite view
+                      </button>
+                    )}
                     {!simulated && (
                       <button onClick={() => setEvidenceId(selected.captureId)} className="rounded bg-accent px-2.5 py-1 font-semibold text-black">
                         View evidence
@@ -507,9 +537,19 @@ export default function CommandCenter() {
               </ul>
             )}
           </section>
+
+          {simulated ? (
+            <p className="rounded-2xl border border-line/60 p-3 text-xs text-foreground/55 lg:col-span-12">Satellite capture and monitoring work on real data only. Switch to Live data to use them.</p>
+          ) : (
+            <SatelliteMonitor now={now} nonce={satNonce} onCapture={(r) => setSat({ title: r.label, request: r, key: Date.now() })} onOpenViews={(title, views) => setSat({ title, views, key: Date.now() })} />
+          )}
+
         </div>
       )}
 
+      {sat && !simulated && (
+        <SatelliteDrawer key={sat.key} title={sat.title} request={sat.request} views={sat.views} now={now} onClose={() => setSat(null)} onDone={onSatDone} />
+      )}
       {evidenceId && !simulated && <EvidenceDrawer captureId={evidenceId} onClose={() => setEvidenceId(null)} onChanged={() => void load("live")} />}
     </div>
   );
