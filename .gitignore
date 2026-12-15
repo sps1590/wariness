@@ -43,3 +43,6 @@ next-env.d.ts
 
 # copied by scripts/copy-maplibre-worker.mjs
 /public/maplibre-gl-worker.mjs
+
+# local admin credentials (never commit)
+/.credentials/

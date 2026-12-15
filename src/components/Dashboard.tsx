@@ -11,6 +11,7 @@ import InstallButton from "@/components/InstallButton";
 import SearchBar, { type PresetChip } from "@/components/SearchBar";
 import { useAlertFeed, type IncomingAlert } from "@/hooks/useAlertFeed";
 import { useAlertSound } from "@/hooks/useAlertSound";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { isActiveAlert, type AlertItem } from "@/lib/alerts";
 import { apiFetch, signOut } from "@/lib/auth/client";
 import { isFiltering, matches, NO_FILTERS, type Filters } from "@/lib/filter";
@@ -21,6 +22,7 @@ const MAX_BATCH = 10;
 
 export default function Dashboard() {
   const sound = useAlertSound();
+  const isAdminUser = useIsAdmin();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [banner, setBanner] = useState<IncomingAlert | null>(null);
@@ -190,6 +192,11 @@ export default function Dashboard() {
             {sound.enabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />} Sound
           </button>
           <InstallButton />
+          {isAdminUser && (
+            <Link href="/command" className="inline-flex items-center gap-1.5 rounded-full border border-accent px-3 py-1 text-xs font-semibold text-accent">
+              <Shield className="h-4 w-4" /> Command
+            </Link>
+          )}
           <Link href="/" className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs text-accent">
             <Camera className="h-4 w-4" /> Camera
           </Link>

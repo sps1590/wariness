@@ -84,6 +84,24 @@ where email = 'you@example.com';
 
 Local development only: set `AUTH_DISABLED=1` and `NEXT_PUBLIC_AUTH_DISABLED=1` in `.env.local` to skip sign-in. Both are ignored in production builds.
 
+## Command Center (administrators)
+
+`/command` is an AI prescriptive dashboard for administrators. It reads every analysed capture and turns them into:
+
+- **Border threat level** and per-area risk scores (transparent rules in `src/lib/command/analytics.ts`: alert level x threat class x confidence x recency x distance to the boundary).
+- Three priority classes: **heavy armor / military vehicles**, **armed persons**, **unusual crowds**. The vision AI also returns counts of people, armed people and armoured vehicles per image.
+- **Unusual patterns**: crowd surges, repeat activity, escalation, critical alerts on the boundary, coverage gaps.
+- **Recommended actions** written by Gemini from the data, with a rule-based fallback if the AI is down. Urgent rule-based items are always shown even if the AI text is older. Each card has Approve / Defer / Reject with a note, saved to `command_decisions`. The system only logs decisions; it dispatches nothing.
+- A "Simulated exercise" mode with clearly labelled fictional data (nothing is stored).
+
+Access needs `app_metadata.role = "admin"`. Create or reset an admin (the password goes only to the git-ignored `.credentials/admin-login.txt`):
+
+```bash
+node --env-file=.env.local scripts/create-admin.mjs someone@example.com
+```
+
+Recommendations are decision support. Automated findings can be wrong, a person must verify before any action, and the advice never includes force against people.
+
 ## Phase 4: satellite viewer and installable app
 
 **Satellite tab** (dashboard, right panel). Pick Sentinel-2 optical or Sentinel-1 radar, an area, and a date window, then *Find scenes*. Click a scene to drape it over the map (opacity slider, true or false colour for optical, VV or VH for radar). Areas: eight ready-made sample areas along the border and key sites, or *Current map view*. Searches are clamped to the Bangladesh extent (88.01E to 92.67E, 20.74N to 26.63N).

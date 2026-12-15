@@ -14,7 +14,7 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { error } = await supabaseBrowser().auth.signInWithPassword({ email: email.trim(), password });
+    const { data, error } = await supabaseBrowser().auth.signInWithPassword({ email: email.trim(), password });
     if (error) {
       setBusy(false);
       setError(error.message === "Invalid login credentials" ? "Wrong email or password." : error.message);
@@ -22,7 +22,9 @@ export default function LoginPage() {
     }
     const next = new URLSearchParams(window.location.search).get("next");
     // Only follow same-site paths.
-    window.location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+    const safe = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+    // Administrators land on the command centre, everyone else on the camera.
+    window.location.href = safe ?? (data.user?.app_metadata?.role === "admin" ? "/command" : "/");
   }
 
   return (

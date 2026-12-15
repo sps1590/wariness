@@ -10,6 +10,7 @@ export interface Verdict {
   keyword_matches: { keyword: string; matched: boolean; confidence: number; evidence: string }[];
   /** Gemini native format: [ymin, xmin, ymax, xmax], 0-1000, relative to the LATEST image. */
   bounding_boxes: { label: string; box_2d: number[]; confidence: number }[];
+  scene_counts: { people: number; armed_people: number; armored_vehicles: number; other_vehicles: number };
   detailed_findings: string;
   threat_severity: Severity;
   viewpoint_reliability: Reliability;

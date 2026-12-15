@@ -34,6 +34,11 @@ interface NeighbourRow {
 }
 
 export interface AnalyzeOptions {
+  /**
+   * Re-analysis of an old capture with newer threat classes. Does not ring alarms again unless the new
+   * result is more severe than the old one, and keeps an existing acknowledgement otherwise.
+   */
+  reanalysis?: boolean;
   /** Extra ad-hoc keywords for this scan only (e.g. "boat movement", "bunker", "fence cut"). */
   keywords?: string[];
   /** Re-run even if this capture already has a result. */
@@ -211,9 +216,12 @@ export async function analyzeCapture(captureId: string, opts: AnalyzeOptions = {
         time_gap_hours: timeGapHours,
         viewpoint_reliability: verdict.viewpoint_reliability,
         viewpoint_note: verdict.viewpoint_note,
+        counts: verdict.scene_counts,
       },
-    });
+    }, last ?? null, opts.reanalysis === true);
   } catch (e) {
+    // A failed re-analysis must not replace an older good result with an error row.
+    if (opts.reanalysis) throw e;
     return insertRow({
       ...base,
       status: "failed",
@@ -231,10 +239,16 @@ export async function analyzeCapture(captureId: string, opts: AnalyzeOptions = {
   }
 }
 
-async function insertRow(row: Record<string, unknown>) {
-  const { data, error } = await supabaseAdmin().from("change_detections").insert(row).select("*").single();
+const LEVEL_RANK: Record<string, number> = { NORMAL: 0, WARNING: 1, CRITICAL: 2 };
+
+async function insertRow(row: Record<string, unknown>, previous: { alert_level: string | null; acknowledged_at: string | null; acknowledged_by: string | null } | null = null, reanalysis = false) {
+  const worse = (LEVEL_RANK[String(row.alert_level)] ?? 0) > (LEVEL_RANK[previous?.alert_level ?? "NORMAL"] ?? 0);
+  const quiet = reanalysis && !worse;
+  // A quiet re-analysis keeps the operator's earlier acknowledgement.
+  const toInsert = quiet && previous?.acknowledged_at ? { ...row, acknowledged_at: previous.acknowledged_at, acknowledged_by: previous.acknowledged_by } : row;
+  const { data, error } = await supabaseAdmin().from("change_detections").insert(toInsert).select("*").single();
   if (error) throw new Error(`Could not store analysis: ${error.message}`);
   // Tell open dashboards (ids and level only; they fetch details through the authenticated API).
-  await broadcast("detection", { detection_id: data.id, capture_id: data.capture_id, alert_level: data.alert_level, status: data.status });
+  if (!quiet) await broadcast("detection", { detection_id: data.id, capture_id: data.capture_id, alert_level: data.alert_level, status: data.status });
   return data;
 }

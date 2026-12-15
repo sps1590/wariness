@@ -1,3 +1,4 @@
+import { categoryOfName } from "@/lib/threats";
 import type { AlertLevel, DetectedItem, NormBox, Severity, Verdict } from "./types";
 
 /** A preset or keyword hit at or above this confidence is never silent. */
@@ -46,6 +47,14 @@ export function deriveAlert(v: Verdict, items: DetectedItem[]): { severity: Seve
   else if (v.threat_severity === "MEDIUM") alert = "WARNING";
   if (alert === "NORMAL" && items.some((i) => i.confidence >= MIN_CONFIDENT_HIT)) alert = "WARNING";
 
+  // Heavy armor or armed persons are never below CRITICAL; an unexpected crowd is never silent.
+  let severity: Severity = v.threat_severity;
+  const hits = new Set(items.filter((i) => i.confidence >= MIN_CONFIDENT_HIT).map((i) => categoryOfName(i.name)));
+  if (hits.has("armor") || hits.has("armed")) {
+    alert = "CRITICAL";
+    if (severity === "LOW" || severity === "MEDIUM") severity = "HIGH";
+  } else if (hits.has("crowd") && alert === "NORMAL") alert = "WARNING";
+
   if (v.viewpoint_reliability === "low" && alert === "CRITICAL") alert = "WARNING";
-  return { severity: v.threat_severity, alert };
+  return { severity, alert };
 }

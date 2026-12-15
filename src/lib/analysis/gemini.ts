@@ -94,6 +94,37 @@ export async function compareImages(input: {
   throw new Error(`All models failed: ${failures.join(" | ")}`.slice(0, 480));
 }
 
+/** Text-only structured generation with the same model chain and retry rules as the vision call. */
+export async function generateStructured(opts: { system: string; user: string; schema: unknown; temperature?: number }): Promise<{ json: unknown; model: string; latencyMs: number }> {
+  if (!process.env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
+  const body = {
+    systemInstruction: { parts: [{ text: opts.system }] },
+    contents: [{ role: "user", parts: [{ text: opts.user }] }],
+    generationConfig: { temperature: opts.temperature ?? 0.2, responseMimeType: "application/json", responseSchema: opts.schema },
+  };
+  const started = Date.now();
+  const failures: string[] = [];
+  for (const model of MODEL_CHAIN) {
+    try {
+      const { data } = await callModel(model, body);
+      if (data.promptFeedback?.blockReason) throw new Error(`Gemini blocked the request: ${data.promptFeedback.blockReason}`);
+      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+      if (!text) throw new RetryableError(`${model}: no content (${data.candidates?.[0]?.finishReason ?? "unknown"})`);
+      let json: unknown;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw new RetryableError(`${model}: invalid JSON`);
+      }
+      return { json, model, latencyMs: Date.now() - started };
+    } catch (e) {
+      if (!(e instanceof RetryableError)) throw e;
+      failures.push(e.message);
+    }
+  }
+  throw new Error(`All models failed: ${failures.join(" | ")}`.slice(0, 480));
+}
+
 const clamp = (n: unknown, lo: number, hi: number, fallback = 0) =>
   typeof n === "number" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
 const str = (v: unknown, max = 600) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -130,6 +161,11 @@ export function normaliseVerdict(raw: unknown): Verdict {
         confidence: clamp(b?.confidence, 0, 100),
       }))
       .filter((b) => b.box_2d.length === 4),
+    scene_counts: (() => {
+      const c = (r.scene_counts && typeof r.scene_counts === "object" ? r.scene_counts : {}) as Record<string, unknown>;
+      const n = (v: unknown) => Math.round(clamp(v, 0, 5000));
+      return { people: n(c.people), armed_people: n(c.armed_people), armored_vehicles: n(c.armored_vehicles), other_vehicles: n(c.other_vehicles) };
+    })(),
     detailed_findings: str(r.detailed_findings, 1500),
     threat_severity: severity,
     viewpoint_reliability: reliability,

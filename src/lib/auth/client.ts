@@ -12,6 +12,10 @@ export function isOperator(appMetadata: Record<string, unknown> | undefined | nu
   return role === "operator" || role === "admin";
 }
 
+export function isAdmin(appMetadata: Record<string, unknown> | undefined | null): boolean {
+  return appMetadata?.role === "admin";
+}
+
 /** fetch() that attaches the operator's access token. Use for every call to /api. */
 export async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
